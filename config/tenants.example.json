@@ -1,0 +1,29 @@
+{
+  "tenants": [
+    {
+      "id": "lokon",
+      "botName": "Алиса, администратор",
+      "privacyUrl": "https://clicktak.ru/privacy",
+      "extraPrompt": "",
+      "booking": {
+        "type": "clicktak",
+        "baseUrl": "http://localhost:3000",
+        "slug": "lokon",
+        "integrationKey": ""
+      },
+      "vk": { "groupId": 123456789, "token": "env:LOKON_VK_TOKEN" },
+      "max": { "token": "env:LOKON_MAX_TOKEN", "greeting": "Здравствуйте! Я помогу записаться в салон «Локон». На какую услугу хотите записаться?" }
+    },
+    {
+      "id": "salon-na-yclients",
+      "booking": {
+        "type": "yclients",
+        "companyId": 123456,
+        "partnerToken": "env:YCLIENTS_PARTNER_TOKEN",
+        "userToken": "env:SALON_YCLIENTS_USER_TOKEN"
+      },
+      "vk": { "groupId": 0, "token": "" },
+      "max": { "token": "" }
+    }
+  ]
+}

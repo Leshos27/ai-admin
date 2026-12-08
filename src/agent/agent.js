@@ -1,0 +1,139 @@
+// ИИ-администратор: принимает сообщение клиента, ведёт диалог с LLM и вызывает инструменты записи.
+
+import { TOOL_DEFS, runTool } from './tools.js';
+import { nowIn, addDays, weekday } from './time.js';
+
+const MAX_STEPS = 6;          // сколько раз подряд модель может вызвать инструменты
+const MAX_HISTORY = 30;       // сколько сообщений диалога помнить
+const CATALOG_TTL = 5 * 60_000;
+const SESSION_TTL = 24 * 60 * 60_000;
+
+export const FALLBACK = 'Извините, у меня сейчас техническая заминка. Передал ваш вопрос администратору — вам ответят в ближайшее время.';
+
+export class Agent {
+  /**
+   * @param {object} opts
+   * @param {object} opts.adapter   адаптер системы записи
+   * @param {object} opts.llm       { chat(messages, tools) }
+   * @param {object} [opts.tenant]  настройки бизнеса: botName, privacyUrl, extraPrompt
+   * @param {(e: object) => void} [opts.onHandoff]
+   * @param {() => Date} [opts.clock]
+   */
+  constructor({ adapter, llm, tenant = {}, onHandoff, clock = () => new Date(), log = console }) {
+    this.adapter = adapter;
+    this.llm = llm;
+    this.tenant = tenant;
+    this.onHandoff = onHandoff;
+    this.clock = clock;
+    this.log = log;
+    this.sessions = new Map();
+    this.catalogCache = null;
+  }
+
+  catalog = async () => {
+    const now = Date.now();
+    if (!this.catalogCache || now - this.catalogCache.at > CATALOG_TTL) {
+      this.catalogCache = { at: now, data: await this.adapter.getCatalog() };
+    }
+    return this.catalogCache.data;
+  };
+
+  session(key) {
+    const now = Date.now();
+    let s = this.sessions.get(key);
+    if (!s || now - s.lastAt > SESSION_TTL) {
+      s = { userId: key, history: [], bookings: s?.bookings || [], client: s?.client || {}, lastAt: now };
+      this.sessions.set(key, s);
+    }
+    s.lastAt = now;
+    return s;
+  }
+
+  /**
+   * Ответ на сообщение клиента.
+   * @param {string} source  канал: vk, max, phone, console
+   * @param {string} userId  ID клиента в канале
+   * @param {string} text
+   */
+  async reply(source, userId, text) {
+    const session = this.session(`${source}:${userId}`);
+    session.history.push({ role: 'user', content: String(text).slice(0, 2000) });
+    try {
+      const system = await this.systemPrompt(session);
+      const ctx = { adapter: this.adapter, catalog: this.catalog, session, source, onHandoff: this.onHandoff };
+      for (let step = 0; step < MAX_STEPS; step++) {
+        const msg = await this.llm.chat([{ role: 'system', content: system }, ...session.history], TOOL_DEFS);
+        const calls = msg.tool_calls || [];
+        session.history.push({ role: 'assistant', content: msg.content || '', ...(calls.length ? { tool_calls: calls } : {}) });
+        if (!calls.length) {
+          trim(session);
+          return msg.content?.trim() || FALLBACK;
+        }
+        for (const call of calls) {
+          const args = parseArgs(call.function?.arguments);
+          const result = await runTool(call.function?.name, args, ctx);
+          this.log.info?.(`[${source}:${userId}] ${call.function?.name}(${JSON.stringify(args)}) → ${JSON.stringify(result).slice(0, 200)}`);
+          session.history.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) });
+        }
+      }
+      throw new Error('Слишком много шагов без ответа');
+    } catch (e) {
+      this.log.error?.(`[${source}:${userId}] ошибка: ${e.message}`);
+      // Сбрасываем незавершённые вызовы, чтобы следующая реплика начиналась с чистого места
+      session.history = session.history.filter((m) => m.role === 'user' || (m.role === 'assistant' && !m.tool_calls));
+      this.onHandoff?.({ reason: `Ошибка бота: ${e.message}`, source, client: session.client, userId: session.userId });
+      return FALLBACK;
+    }
+  }
+
+  async systemPrompt(session) {
+    const c = await this.catalog();
+    const b = c.business;
+    const now = nowIn(b.timezone, this.clock());
+    const week = Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(now.date, i);
+      return `${d} — ${weekday(d)}`;
+    }).join('; ');
+    const t = this.tenant;
+    return [
+      `Ты — ${t.botName || 'администратор'} в «${b.name}». Общаешься с клиентами в мессенджере, вежливо и коротко, по-русски, на «вы». Не используй markdown.`,
+      `Сейчас ${now.date} (${now.weekday}), ${now.time}, часовой пояс ${b.timezone}. Ближайшие дни: ${week}.`,
+      b.address ? `Адрес: ${b.address}.` : '',
+      b.phone ? `Телефон: ${b.phone}.` : '',
+      b.schedule ? `Часы работы: ${formatSchedule(b.schedule)}.` : '',
+      b.about ? `О нас: ${b.about}` : '',
+      '',
+      'Как записывать:',
+      '1. Узнай услугу. Названия, цены и ID бери только из list_services, ничего не придумывай.',
+      '2. Найди свободное время через find_free_time и предложи 2–4 варианта. Время, которого нет в ответе инструмента, не предлагай.',
+      `3. Спроси имя и телефон${session.client?.phone ? ` (или уточни, записать ли снова на ${session.client.name}, ${session.client.phone})` : ''}.`,
+      `4. Перед записью коротко повтори: услуга, мастер, дата, время, цена — и спроси подтверждение и согласие на обработку персональных данных${t.privacyUrl ? ` (политика: ${t.privacyUrl})` : ''}.`,
+      '5. Только после «да» вызови create_booking с consent=true. После записи сообщи дату, время и адрес.',
+      'Если инструмент вернул error — объясни клиенту простыми словами и предложи другой вариант.',
+      'Отмена и перенос — через my_bookings, cancel_booking, reschedule_booking. Чужие записи найти нельзя: тогда call_human.',
+      'Медицинских, юридических советов не даёшь. На жалобы, споры о цене, вопросы вне записи и просьбу позвать человека — call_human.',
+      t.extraPrompt || '',
+    ].filter((l) => l !== '').join('\n');
+  }
+}
+
+function parseArgs(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'object') return raw;
+  try { return JSON.parse(raw); } catch { return {}; }
+}
+
+function trim(session) {
+  if (session.history.length <= MAX_HISTORY) return;
+  let cut = session.history.length - MAX_HISTORY;
+  // Не начинаем историю с ответа инструмента без вызова
+  while (cut < session.history.length && session.history[cut].role !== 'user') cut++;
+  session.history = session.history.slice(cut);
+}
+
+const DAY_NAMES = { mon: 'пн', tue: 'вт', wed: 'ср', thu: 'чт', fri: 'пт', sat: 'сб', sun: 'вс' };
+function formatSchedule(schedule) {
+  return Object.entries(DAY_NAMES)
+    .map(([k, label]) => `${label} ${schedule[k]?.length ? schedule[k].map(([a, z]) => `${a}–${z}`).join(', ') : 'выходной'}`)
+    .join('; ');
+}
