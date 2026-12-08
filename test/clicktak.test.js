@@ -11,7 +11,7 @@ import { scriptedLlm, call, say, lastTool, silent } from './helpers.js';
 const url = process.env.CLICKTAK_URL;
 
 test('ClickTak: демо-салон «Локон» — каталог, свободное время, запись, перенос, отмена', { skip: !url && 'нет CLICKTAK_URL' }, async () => {
-  const adapter = new ClickTakAdapter({ baseUrl: url, slug: 'lokon' });
+  const adapter = new ClickTakAdapter({ baseUrl: url, slug: 'lokon', integrationKey: process.env.CLICKTAK_KEY });
   const cat = await adapter.getCatalog();
   assert.equal(cat.business.name, 'Салон красоты «Локон»');
   const haircut = cat.services.find((s) => s.name === 'Мужская стрижка');
