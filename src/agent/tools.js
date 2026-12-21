@@ -53,7 +53,8 @@ export async function runTool(name, args, ctx) {
     if (!impl) return { error: `Нет такого инструмента: ${name}` };
     return await impl(args || {}, ctx);
   } catch (e) {
-    if (e instanceof AdapterError) return { error: e.message };
+    // 403 — онлайн-запись для клиента закрыта (чёрный список, бизнес без оплаты): повторять бессмысленно
+    if (e instanceof AdapterError) return e.status === 403 ? { error: e.message, do_not_retry: true } : { error: e.message };
     throw e;
   }
 }
@@ -138,8 +139,10 @@ const TOOLS = {
 
   async call_human({ reason }, { session, onHandoff, source }) {
     session.handoff = true;
-    onHandoff?.({ reason, source, client: session.client, userId: session.userId });
+    onHandoff?.({ reason, source, client: session.client, userId: session.userId, lastMessage: lastUserText(session) });
     return { ok: true, note: 'Администратор получил сообщение и свяжется с клиентом' };
   },
 };
 
+
+export const lastUserText = (session) => session.history.filter((m) => m.role === 'user').at(-1)?.content || '';

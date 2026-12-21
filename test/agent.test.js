@@ -19,6 +19,7 @@ function fakeAdapter() {
     async findDays() { return [{ date: '2026-12-09', count: 2 }, { date: '2026-12-10', count: 0 }]; },
     async findSlots() { return [{ time: '10:00', staffIds: [7] }, { time: '11:00', staffIds: [7] }]; },
     async createBooking(b) {
+      if (b.phone === '+79990000000') throw new AdapterError('Онлайн-запись для вас недоступна. Пожалуйста, позвоните нам: +70000000000', 403);
       if (b.time === '23:00') throw new AdapterError('Это время только что заняли. Пожалуйста, выберите другое.', 409);
       created.push(b);
       return { ref: 'tok1', date: b.date, time: b.time, service: 'Стрижка', staff: 'Анна', price: 1000, status: 'pending' };
@@ -108,4 +109,60 @@ test('call_human передаёт разговор администратору'
   await agent.reply('max', '6', 'Мне испортили стрижку!');
   assert.equal(handoffs[0].reason, 'жалоба на мастера');
   assert.equal(handoffs[0].source, 'max');
+  assert.equal(handoffs[0].userId, 'max:6');
+  assert.equal(handoffs[0].lastMessage, 'Мне испортили стрижку!');
+});
+
+test('чёрный список (403): модель получает do_not_retry и просьбу позвонить', async () => {
+  const llm = scriptedLlm([
+    call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Иван', client_phone: '+79990000000', consent: true }),
+    (m) => {
+      const r = lastTool(m);
+      assert.equal(r.do_not_retry, true);
+      assert.match(r.error, /позвоните/);
+      return say('К сожалению, онлайн-запись недоступна, позвоните нам: +70000000000.');
+    },
+  ]);
+  const agent = new Agent({ adapter: fakeAdapter(), llm, clock, log: silent });
+  assert.match(await agent.reply('vk', '7', 'да'), /позвоните/);
+  assert.match(llm.seen[0].messages[0].content, /do_not_retry/);
+});
+
+test('администратор ответил сам → бот молчит, но помнит сообщения клиента', async () => {
+  const llm = scriptedLlm([say('Здравствуйте!'), say('Снова я.')]);
+  const agent = new Agent({ adapter: fakeAdapter(), llm, clock, log: silent });
+  await agent.reply('vk', '8', 'привет');
+  agent.pause('vk', '8', 60_000);
+  assert.equal(agent.isPaused('vk', '8'), true);
+  assert.equal(await agent.reply('vk', '8', 'спасибо, администратор'), null);
+  assert.equal(llm.seen.length, 1, 'модель не вызывалась');
+  agent.sessions.get('vk:8').pausedUntil = Date.now() - 1;
+  assert.equal(await agent.reply('vk', '8', 'а запишите ещё'), 'Снова я.');
+  const users = llm.seen[1].messages.filter((m) => m.role === 'user').map((m) => m.content);
+  assert.deepEqual(users, ['привет', 'спасибо, администратор', 'а запишите ещё']);
+});
+
+test('диалоги и записи переживают перезапуск (файл)', async () => {
+  const { createFileStore } = await import('../src/store.js');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'ai-admin-'));
+  try {
+    const path = join(dir, 'sessions.json');
+    const store1 = createFileStore(path, { delayMs: 10_000, log: silent });
+    const llm1 = scriptedLlm([
+      call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Ольга', client_phone: '+79001234567', consent: true }),
+      say('Записала.'),
+    ]);
+    await new Agent({ adapter: fakeAdapter(), llm: llm1, clock, log: silent, store: store1 }).reply('vk', '9', 'да');
+    store1.flush();
+
+    const llm2 = scriptedLlm([call('cancel_booking', { booking_ref: 'tok1' }), (m) => { assert.equal(lastTool(m).ok, true); return say('Отменила.'); }]);
+    const agent2 = new Agent({ adapter: fakeAdapter(), llm: llm2, clock, log: silent, store: createFileStore(path, { log: silent }) });
+    assert.equal(await agent2.reply('vk', '9', 'отмените'), 'Отменила.');
+    assert.match(llm2.seen[0].messages[0].content, /Ольга, \+79001234567/, 'бот помнит имя и телефон');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

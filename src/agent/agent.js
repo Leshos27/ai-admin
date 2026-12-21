@@ -1,12 +1,13 @@
 // ИИ-администратор: принимает сообщение клиента, ведёт диалог с LLM и вызывает инструменты записи.
 
-import { TOOL_DEFS, runTool } from './tools.js';
+import { TOOL_DEFS, runTool, lastUserText } from './tools.js';
 import { nowIn, addDays, weekday } from './time.js';
 
 const MAX_STEPS = 6;          // сколько раз подряд модель может вызвать инструменты
 const MAX_HISTORY = 30;       // сколько сообщений диалога помнить
 const CATALOG_TTL = 5 * 60_000;
 const SESSION_TTL = 24 * 60 * 60_000;
+const PAUSE_TTL = 2 * 60 * 60_000;    // сколько бот молчит, после того как в чат написал живой администратор
 
 export const FALLBACK = 'Извините, у меня сейчас техническая заминка. Передал ваш вопрос администратору — вам ответят в ближайшее время.';
 
@@ -19,15 +20,31 @@ export class Agent {
    * @param {(e: object) => void} [opts.onHandoff]
    * @param {() => Date} [opts.clock]
    */
-  constructor({ adapter, llm, tenant = {}, onHandoff, clock = () => new Date(), log = console }) {
+  constructor({ adapter, llm, tenant = {}, onHandoff, clock = () => new Date(), log = console, store }) {
     this.adapter = adapter;
     this.llm = llm;
     this.tenant = tenant;
     this.onHandoff = onHandoff;
     this.clock = clock;
     this.log = log;
-    this.sessions = new Map();
+    this.store = store;
+    this.sessions = store?.load() || new Map();
     this.catalogCache = null;
+  }
+
+  /**
+   * Администратор сам пишет клиенту: бот молчит в этом чате ms миллисекунд
+   * (сообщения клиента всё равно попадают в историю, чтобы потом продолжить разговор).
+   */
+  pause(source, userId, ms = PAUSE_TTL) {
+    const s = this.session(`${source}:${userId}`);
+    s.pausedUntil = Date.now() + ms;
+    this.store?.save(this.sessions);
+  }
+
+  isPaused(source, userId) {
+    const s = this.sessions.get(`${source}:${userId}`);
+    return !!s?.pausedUntil && s.pausedUntil > Date.now();
   }
 
   catalog = async () => {
@@ -42,7 +59,7 @@ export class Agent {
     const now = Date.now();
     let s = this.sessions.get(key);
     if (!s || now - s.lastAt > SESSION_TTL) {
-      s = { userId: key, history: [], bookings: s?.bookings || [], client: s?.client || {}, lastAt: now };
+      s = { userId: key, history: [], bookings: s?.bookings || [], client: s?.client || {}, pausedUntil: s?.pausedUntil, lastAt: now };
       this.sessions.set(key, s);
     }
     s.lastAt = now;
@@ -54,10 +71,24 @@ export class Agent {
    * @param {string} source  канал: vk, max, phone, console
    * @param {string} userId  ID клиента в канале
    * @param {string} text
+   * @returns {Promise<string|null>} ответ; null — бот молчит, потому что чат ведёт администратор
    */
   async reply(source, userId, text) {
     const session = this.session(`${source}:${userId}`);
     session.history.push({ role: 'user', content: String(text).slice(0, 2000) });
+    if (session.pausedUntil > Date.now()) {
+      trim(session);
+      this.store?.save(this.sessions);
+      return null;
+    }
+    try {
+      return await this.#answer(session, source, userId);
+    } finally {
+      this.store?.save(this.sessions);
+    }
+  }
+
+  async #answer(session, source, userId) {
     try {
       const system = await this.systemPrompt(session);
       const ctx = { adapter: this.adapter, catalog: this.catalog, session, source, onHandoff: this.onHandoff };
@@ -81,7 +112,7 @@ export class Agent {
       this.log.error?.(`[${source}:${userId}] ошибка: ${e.message}`);
       // Сбрасываем незавершённые вызовы, чтобы следующая реплика начиналась с чистого места
       session.history = session.history.filter((m) => m.role === 'user' || (m.role === 'assistant' && !m.tool_calls));
-      this.onHandoff?.({ reason: `Ошибка бота: ${e.message}`, source, client: session.client, userId: session.userId });
+      this.onHandoff?.({ reason: `Ошибка бота: ${e.message}`, source, client: session.client, userId: session.userId, lastMessage: lastUserText(session) });
       return FALLBACK;
     }
   }
@@ -110,6 +141,7 @@ export class Agent {
       `4. Перед записью коротко повтори: услуга, мастер, дата, время, цена — и спроси подтверждение и согласие на обработку персональных данных${t.privacyUrl ? ` (политика: ${t.privacyUrl})` : ''}.`,
       '5. Только после «да» вызови create_booking с consent=true. После записи сообщи дату, время и адрес.',
       'Если инструмент вернул error — объясни клиенту простыми словами и предложи другой вариант.',
+      'Если в ответе инструмента есть do_not_retry — не пытайся записать снова, передай клиенту текст ошибки (там просьба позвонить).',
       'Отмена и перенос — через my_bookings, cancel_booking, reschedule_booking. Чужие записи найти нельзя: тогда call_human.',
       'Медицинских, юридических советов не даёшь. На жалобы, споры о цене, вопросы вне записи и просьбу позвать человека — call_human.',
       t.extraPrompt || '',

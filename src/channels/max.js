@@ -2,16 +2,22 @@
 // Токен — на платформе MAX для партнёров (business.max.ru) после верификации ИП/ООО/самозанятого.
 // Поля событий сверены с открытыми клиентами MAX Bot API; проверить на живом боте при первом запуске.
 
-const API = 'https://platform-api.max.ru';
+export const MAX_API = 'https://platform-api.max.ru';
+const API = MAX_API;
 
-export function startMax({ token, agent, greeting, log = console, fetch: f = fetch, signal }) {
+/** Отправка сообщения ботом MAX: в чат (chatId) или пользователю (userId) */
+export function maxSender(token, { fetch: f = fetch, signal } = {}) {
   const headers = { authorization: token, 'content-type': 'application/json' };
-
-  const send = async (chatId, userId, text) => {
+  return async (chatId, userId, text) => {
     const q = chatId ? `chat_id=${chatId}` : `user_id=${userId}`;
     const res = await f(`${API}/messages?${q}`, { method: 'POST', headers, body: JSON.stringify({ text }), signal });
     if (!res.ok) throw new Error(`MAX send ${res.status}: ${(await res.text()).slice(0, 200)}`);
   };
+}
+
+export function startMax({ token, agent, greeting, log = console, fetch: f = fetch, signal }) {
+  const headers = { authorization: token, 'content-type': 'application/json' };
+  const send = maxSender(token, { fetch: f, signal });
 
   const queues = new Map();
   const handle = (chatId, userId, text) => {

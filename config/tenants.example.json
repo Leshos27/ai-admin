@@ -4,15 +4,28 @@
       "id": "lokon",
       "botName": "Алиса, администратор",
       "privacyUrl": "https://clicktak.ru/privacy",
-      "extraPrompt": "",
+      "extraPrompt": "Парковка во дворе. Детские стрижки — с 3 лет.",
       "booking": {
         "type": "clicktak",
         "baseUrl": "http://localhost:3000",
         "slug": "lokon",
-        "integrationKey": ""
+        "integrationKey": "env:LOKON_CLICKTAK_KEY"
       },
-      "vk": { "groupId": 123456789, "token": "env:LOKON_VK_TOKEN" },
-      "max": { "token": "env:LOKON_MAX_TOKEN", "greeting": "Здравствуйте! Я помогу записаться в салон «Локон». На какую услугу хотите записаться?" }
+      "vk": {
+        "groupId": 123456789,
+        "token": "env:LOKON_VK_TOKEN"
+      },
+      "max": {
+        "token": "env:LOKON_MAX_TOKEN",
+        "greeting": "Здравствуйте! Я помогу записаться в салон «Локон». На какую услугу хотите записаться?"
+      },
+      "handoff": {
+        "vkUserIds": [
+          111111111
+        ],
+        "maxChatId": 0,
+        "maxUserIds": []
+      }
     },
     {
       "id": "salon-na-yclients",
@@ -22,8 +35,16 @@
         "partnerToken": "env:YCLIENTS_PARTNER_TOKEN",
         "userToken": "env:SALON_YCLIENTS_USER_TOKEN"
       },
-      "vk": { "groupId": 0, "token": "" },
-      "max": { "token": "" }
+      "vk": {
+        "groupId": 0,
+        "token": ""
+      },
+      "max": {
+        "token": ""
+      },
+      "handoff": {
+        "vkUserIds": []
+      }
     }
   ]
 }
