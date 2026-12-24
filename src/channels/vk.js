@@ -4,7 +4,8 @@
 // Long Poll API: включить, версия 5.199, события «Входящее сообщение» и «Исходящее сообщение».
 // Подробно — docs/SETUP.md.
 
-const API = 'https://api.vk.com/method';
+// VK переехал на домен vk.ru (документация dev.vk.ru); старый api.vk.com можно вернуть через VK_API_URL
+const API = process.env.VK_API_URL || 'https://api.vk.ru/method';
 export const VK_VERSION = '5.199';
 const TEXT_ONLY = 'Пока я понимаю только текст. Напишите, пожалуйста, словами, чем помочь.';
 

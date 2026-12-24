@@ -166,3 +166,13 @@ test('диалоги и записи переживают перезапуск (
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('групповые занятия: бот называет их и даёт ссылку, но сам не записывает', async () => {
+  const adapter = fakeAdapter();
+  const base = adapter.getCatalog;
+  adapter.getCatalog = async () => ({ ...(await base()), groupServices: [{ name: 'Йога', price: 600, priceFrom: false }] });
+  const llm = scriptedLlm([say('Ок')]);
+  const agent = new Agent({ adapter, llm, clock, log: silent });
+  await agent.reply('vk', '10', 'есть йога?');
+  assert.match(llm.seen[0].messages[0].content, /Групповые занятия \(Йога — 600 ₽\)/);
+});

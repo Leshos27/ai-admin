@@ -144,6 +144,9 @@ export class Agent {
       'Если в ответе инструмента есть do_not_retry — не пытайся записать снова, передай клиенту текст ошибки (там просьба позвонить).',
       'Отмена и перенос — через my_bookings, cancel_booking, reschedule_booking. Чужие записи найти нельзя: тогда call_human.',
       'Медицинских, юридических советов не даёшь. На жалобы, споры о цене, вопросы вне записи и просьбу позвать человека — call_human.',
+      c.groupServices?.length
+        ? `Групповые занятия (${c.groupServices.map((g) => `${g.name} — ${g.priceFrom ? 'от ' : ''}${g.price} ₽`).join('; ')}) ты пока не записываешь: дай ссылку ${b.bookingUrl || 'на страницу записи'} или вызови call_human.`
+        : '',
       t.extraPrompt || '',
     ].filter((l) => l !== '').join('\n');
   }

@@ -21,7 +21,7 @@ export function handoffText(e, { vkGroupId } = {}) {
     `Канал: ${SOURCE[e.source] || e.source}`,
   ];
   if (e.lastMessage) lines.push(`Последнее сообщение: «${e.lastMessage.slice(0, 300)}»`);
-  if (e.source === 'vk' && vkGroupId && id) lines.push(`Открыть диалог: https://vk.com/gim${vkGroupId}?sel=${id}`);
+  if (e.source === 'vk' && vkGroupId && id) lines.push(`Открыть диалог: https://vk.ru/gim${vkGroupId}?sel=${id}`);
   if (e.source === 'vk') lines.push('Как только вы ответите клиенту в диалоге сообщества, бот замолчит в этом чате на 2 часа.');
   return lines.join('\n');
 }

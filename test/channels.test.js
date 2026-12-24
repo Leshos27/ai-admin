@@ -86,18 +86,18 @@ test('уведомление администратору: VK и чат MAX, с�
   const { createNotifier } = await import('../src/notify.js');
   const calls = [];
   let t = 0;
-  const f = async (url, opts) => { calls.push({ url, body: opts.body }); return json(url.includes('vk.com') ? { response: 1 } : {}); };
+  const f = async (url, opts) => { calls.push({ url, body: opts.body }); return json(url.includes('vk.ru') ? { response: 1 } : {}); };
   const notify = createNotifier({
     vk: { token: 'V', groupId: 77 }, max: { token: 'M' }, handoff: { vkUserIds: [111], maxChatId: -900 },
   }, { log: silent, fetch: f, now: () => t });
   const e = { reason: 'жалоба', source: 'vk', userId: 'vk:42', client: { name: 'Ольга', phone: '+79001234567' }, lastMessage: 'Позовите человека' };
   await notify(e);
   assert.equal(calls.length, 2);
-  const vk = Object.fromEntries(calls.find((c) => c.url.includes('vk.com')).body);
+  const vk = Object.fromEntries(calls.find((c) => c.url.includes('vk.ru')).body);
   assert.equal(vk.peer_id, '111');
   assert.match(vk.message, /Нужен администратор: жалоба/);
   assert.match(vk.message, /Ольга, \+79001234567/);
-  assert.match(vk.message, /https:\/\/vk\.com\/gim77\?sel=42/);
+  assert.match(vk.message, /https:\/\/vk\.ru\/gim77\?sel=42/);
   assert.match(calls.find((c) => c.url.includes('max.ru')).url, /chat_id=-900/);
 
   await notify(e);
