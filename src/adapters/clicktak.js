@@ -37,14 +37,17 @@ export class ClickTakAdapter {
   }
 
   async getCatalog() {
-    const { business: b, services, staff } = await this.#call('GET', this.#biz());
+    const { business: b, services, staff, group_services: groups = [] } = await this.#call('GET', this.#biz());
     return {
       business: {
         name: b.name, phone: b.phone, address: b.address, timezone: b.timezone || 'Europe/Moscow',
         about: b.description || '', schedule: b.schedule || null, bookingOpen: b.booking_open !== false,
         staffLabel: b.settings?.staff_label || 'Мастер', staffChoice: b.settings?.staff_choice !== false,
         cancelHours: b.settings?.cancel_hours ?? null,
+        bookingUrl: `${this.baseUrl}/b/${encodeURIComponent(this.slug)}`,
       },
+      // Групповые занятия бот пока не записывает (нужен /sessions и sessionId) — только называет и даёт ссылку
+      groupServices: groups.map((s) => ({ name: s.name, price: s.price, priceFrom: !!s.price_from })),
       services: services.map((s) => ({
         id: s.id, name: s.name, category: s.category || '', price: s.price, priceFrom: !!s.price_from, duration: s.duration,
       })),

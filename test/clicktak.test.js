@@ -30,7 +30,7 @@ test('ClickTak: демо-салон «Локон» — каталог, своб�
       chosen = { date: day.date, time: day.times[0].slice(0, 5) };
       return say(`Могу записать ${chosen.date} в ${chosen.time}.`);
     },
-    () => call('create_booking', { service_id: haircut.id, ...chosen, client_name: 'Тест Бота', client_phone: '+7 900 000-00-01', consent: true }),
+    () => call('create_booking', { service_id: haircut.id, ...chosen, client_name: 'Тест Бота', consent: true }),
     (m) => {
       const r = lastTool(m);
       assert.equal(r.ok, true, JSON.stringify(r));

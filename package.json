@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node src/index.js",
     "chat": "node src/channels/console.js",
+    "check": "node src/check.js",
     "test": "node --test test/*.test.js"
   }
 }
