@@ -252,17 +252,3 @@ test('модель сама распознала острую ситуацию: 
   assert.match(await agent.reply('vk', '22', 'что мне делать'), /112/);
   assert.equal(llm.seen.length, 2, 'после urgent модель больше не вызывается');
 });
-
-test('строгий режим: только запись, подробности о себе в модель не уходят, просьба не писать их', async () => {
-  const llm = scriptedLlm([
-    (m) => {
-      assert.equal(m.at(-1).content, 'Хочу записаться на консультацию. [клиент рассказал о личной ситуации — подробности скрыты] Можно в пятницу?');
-      assert.match(m[0].content, /Ты только записываешь на консультацию/);
-      return say('Конечно, есть пятница 10:00.');
-    },
-  ]);
-  const agent = new Agent({ adapter: fakeAdapter(), llm, clock, log: silent, tenant: { sensitive: true, privacyUrl: 'https://clicktak.ru/b/psy/consent' } });
-  const answer = await agent.reply('vk', '23', 'Хочу записаться на консультацию. У меня депрессия после развода, панические атаки. Можно в пятницу?');
-  assert.match(answer, /не пишите здесь подробности/);
-  assert.doesNotMatch(JSON.stringify(llm.seen), /депресс|развод|паническ/);
-});

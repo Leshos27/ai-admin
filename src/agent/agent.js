@@ -2,7 +2,7 @@
 
 import { TOOL_DEFS, runTool, lastUserText } from './tools.js';
 import { nowIn, addDays, weekday, maskPhones } from './time.js';
-import { isCrisis, crisisReply, CRISIS_FOLLOWUP, CRISIS_MASK, CRISIS_PROMPT, SENSITIVE_PROMPT, SENSITIVE_NOTICE, maskSensitive } from './safety.js';
+import { isCrisis, crisisReply, CRISIS_FOLLOWUP, CRISIS_MASK, CRISIS_PROMPT } from './safety.js';
 
 const MAX_STEPS = 6;          // сколько раз подряд модель может вызвать инструменты
 const MAX_HISTORY = 30;       // сколько сообщений диалога помнить
@@ -88,9 +88,7 @@ export class Agent {
       return this.#crisis(session, source, raw, masked.text, crisis);
     }
 
-    // Строгий режим (психологи): предложения о здоровье и личной ситуации в модель не уходят
-    const content = this.tenant.sensitive ? maskSensitive(masked.text).text : masked.text;
-    session.history.push({ role: 'user', content });
+    session.history.push({ role: 'user', content: masked.text });
     if (session.pausedUntil > Date.now()) {
       trim(session);
       this.store?.save(this.sessions);
@@ -159,7 +157,6 @@ export class Agent {
     const name = this.catalogCache?.data?.business?.name;
     const notice = this.tenant.aiNotice || [
       `Я виртуальный помощник${name ? ` «${name}»` : ''}, отвечаю с помощью нейросети YandexGPT.`,
-      this.tenant.sensitive ? SENSITIVE_NOTICE : '',
       this.tenant.privacyUrl ? `Как обрабатываются ваши данные: ${this.tenant.privacyUrl}` : '',
     ].filter(Boolean).join(' ');
     return `${answer}\n\n${notice}`;
@@ -193,7 +190,6 @@ export class Agent {
       'Отмена и перенос — через my_bookings, cancel_booking, reschedule_booking. Чужие записи найти нельзя: тогда call_human.',
       'Медицинских, юридических советов не даёшь. На жалобы, споры о цене, вопросы вне записи и просьбу позвать человека — call_human.',
       CRISIS_PROMPT,
-      t.sensitive ? SENSITIVE_PROMPT : '',
       c.groupServices?.length
         ? `Групповые занятия (${c.groupServices.map((g) => `${g.name} — ${g.priceFrom ? 'от ' : ''}${g.price} ₽`).join('; ')}) ты пока не записываешь: дай ссылку ${b.bookingUrl || 'на страницу записи'} или вызови call_human.`
         : '',
