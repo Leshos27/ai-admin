@@ -2,12 +2,14 @@
 
 import { TOOL_DEFS, runTool, lastUserText } from './tools.js';
 import { nowIn, addDays, weekday, maskPhones } from './time.js';
+import { isCrisis, crisisReply, CRISIS_FOLLOWUP, CRISIS_MASK, CRISIS_PROMPT } from './safety.js';
 
 const MAX_STEPS = 6;          // сколько раз подряд модель может вызвать инструменты
 const MAX_HISTORY = 30;       // сколько сообщений диалога помнить
 const CATALOG_TTL = 5 * 60_000;
 const SESSION_TTL = 24 * 60 * 60_000;
-const PAUSE_TTL = 2 * 60 * 60_000;    // сколько бот молчит, после того как в чат написал живой администратор
+const PAUSE_TTL = 2 * 60 * 60_000;
+const CRISIS_TTL = 24 * 60 * 60_000;  // после острого сообщения бот сутки не отправляет переписку в модель    // сколько бот молчит, после того как в чат написал живой администратор
 
 export const FALLBACK = 'Извините, у меня сейчас техническая заминка. Передал ваш вопрос администратору — вам ответят в ближайшее время.';
 
@@ -75,9 +77,17 @@ export class Agent {
    */
   async reply(source, userId, text) {
     const session = this.session(`${source}:${userId}`);
+    const raw = String(text).slice(0, 2000);
     // Телефон клиента остаётся у нас, модели — только пометка, что он получен
-    const masked = maskPhones(String(text).slice(0, 2000));
+    const masked = maskPhones(raw);
     if (masked.phone) session.phone = masked.phone;
+
+    // Острая ситуация: без нейросети, готовый ответ с номерами помощи и срочное уведомление специалисту
+    const crisis = isCrisis(raw);
+    if (crisis || session.crisisUntil > Date.now()) {
+      return this.#crisis(session, source, raw, masked.text, crisis);
+    }
+
     session.history.push({ role: 'user', content: masked.text });
     if (session.pausedUntil > Date.now()) {
       trim(session);
@@ -89,6 +99,24 @@ export class Agent {
     } finally {
       this.store?.save(this.sessions);
     }
+  }
+
+  #crisis(session, source, raw, maskedText, fresh) {
+    const first = !(session.crisisUntil > Date.now());
+    session.crisisUntil = Date.now() + CRISIS_TTL;
+    session.history.push({ role: 'user', content: fresh ? CRISIS_MASK : maskedText });
+    trim(session);
+    this.onHandoff?.({
+      urgent: true,
+      reason: first ? 'клиент пишет о тяжёлой ситуации (угроза жизни, самоповреждение или насилие). Бот дал номера помощи' : 'новое сообщение от клиента в тяжёлой ситуации',
+      source, userId: session.userId, lastMessage: raw,
+      client: { ...session.client, phone: session.client?.phone || session.phone },
+    });
+    this.store?.save(this.sessions);
+    // Администратор уже ведёт чат — бот молчит, но уведомление всё равно ушло
+    if (session.pausedUntil > Date.now()) return null;
+    session.noticeShown = true;
+    return first ? crisisReply(this.tenant) : CRISIS_FOLLOWUP;
   }
 
   async #answer(session, source, userId) {
@@ -161,6 +189,7 @@ export class Agent {
       'Если в ответе инструмента есть do_not_retry — не пытайся записать снова, передай клиенту текст ошибки (там просьба позвонить).',
       'Отмена и перенос — через my_bookings, cancel_booking, reschedule_booking. Чужие записи найти нельзя: тогда call_human.',
       'Медицинских, юридических советов не даёшь. На жалобы, споры о цене, вопросы вне записи и просьбу позвать человека — call_human.',
+      CRISIS_PROMPT,
       c.groupServices?.length
         ? `Групповые занятия (${c.groupServices.map((g) => `${g.name} — ${g.priceFrom ? 'от ' : ''}${g.price} ₽`).join('; ')}) ты пока не записываешь: дай ссылку ${b.bookingUrl || 'на страницу записи'} или вызови call_human.`
         : '',

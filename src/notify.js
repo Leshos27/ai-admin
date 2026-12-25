@@ -16,11 +16,11 @@ const SOURCE = { vk: 'ВКонтакте', max: 'MAX', console: 'консоль'
 export function handoffText(e, { vkGroupId } = {}) {
   const [, id] = String(e.userId || '').split(':');
   const lines = [
-    `Нужен администратор: ${e.reason}`,
+    e.urgent ? `СРОЧНО. ${e.reason}` : `Нужен администратор: ${e.reason}`,
     `Клиент: ${[e.client?.name, e.client?.phone].filter(Boolean).join(', ') || 'имя и телефон ещё не называл'}`,
     `Канал: ${SOURCE[e.source] || e.source}`,
   ];
-  if (e.lastMessage) lines.push(`Последнее сообщение: «${e.lastMessage.slice(0, 300)}»`);
+  if (e.lastMessage) lines.push(`Последнее сообщение: «${e.lastMessage.slice(0, e.urgent ? 1000 : 300)}»`);
   if (e.source === 'vk' && vkGroupId && id) lines.push(`Открыть диалог: https://vk.ru/gim${vkGroupId}?sel=${id}`);
   if (e.source === 'vk') lines.push('Как только вы ответите клиенту в диалоге сообщества, бот замолчит в этом чате на 2 часа.');
   return lines.join('\n');
@@ -38,7 +38,8 @@ export function createNotifier(tenant, { log = console, fetch: f = fetch, now = 
   return async (e) => {
     log.warn?.(`НУЖЕН АДМИНИСТРАТОР: ${e.reason} (${e.userId || e.source}, ${e.client?.name || ''} ${e.client?.phone || ''})`);
     const key = e.userId || e.source;
-    if (last.has(key) && now() - last.get(key) < COOLDOWN) return;
+    // Срочное (острая ситуация) уходит всегда, без паузы в 10 минут
+    if (!e.urgent && last.has(key) && now() - last.get(key) < COOLDOWN) return;
     last.set(key, now());
 
     const text = handoffText(e, { vkGroupId: tenant.vk?.groupId });

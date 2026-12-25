@@ -203,3 +203,52 @@ test('в первом ответе бот говорит, что он нейро
   assert.match(first, /^Здравствуйте!\n\nЯ виртуальный помощник «Тест», отвечаю с помощью нейросети YandexGPT\. Как обрабатываются ваши данные: https:\/\/clicktak\.ru\/b\/test\/consent$/);
   assert.equal(await agent.reply('vk', '12', 'а ещё?'), 'Конечно.');
 });
+
+test('острое сообщение: без нейросети, номера помощи, срочно специалисту, текст не уходит в модель', async () => {
+  const handoffs = [];
+  const llm = scriptedLlm([say('Записала.')]);
+  const agent = new Agent({ adapter: fakeAdapter(), llm, clock, log: silent, onHandoff: (e) => handoffs.push(e) });
+  const answer = await agent.reply('vk', '20', 'Я больше не хочу жить, муж бьёт меня');
+  assert.equal(llm.seen.length, 0, 'модель не вызывалась');
+  assert.match(answer, /112/);
+  assert.match(answer, /\+7 495 989-50-50/);
+  assert.match(answer, /8-800-2000-122/);
+  assert.match(answer, /увидит его, как только сможет/);
+  assert.doesNotMatch(answer, /уже на связи|скоро свяжется|сейчас ответит/);
+  assert.equal(handoffs[0].urgent, true);
+  assert.equal(handoffs[0].lastMessage, 'Я больше не хочу жить, муж бьёт меня', 'специалист видит текст целиком');
+
+  // Следующие сутки — короткий ответ без модели, каждое сообщение — специалисту
+  const next = await agent.reply('vk', '20', 'спасибо, а запишите меня завтра');
+  assert.match(next, /передал ваше сообщение/);
+  assert.equal(llm.seen.length, 0);
+  assert.equal(handoffs.length, 2);
+  assert.doesNotMatch(JSON.stringify(agent.sessions.get('vk:20').history), /не хочу жить|бьёт/, 'в истории для модели только пометка');
+
+  // Через сутки бот снова работает как обычно, без исходного текста
+  agent.sessions.get('vk:20').crisisUntil = Date.now() - 1;
+  assert.equal(await agent.reply('vk', '20', 'запишите на стрижку'), 'Записала.');
+  assert.doesNotMatch(JSON.stringify(llm.seen), /не хочу жить|бьёт/);
+});
+
+test('острое сообщение, когда администратор уже в чате: бот молчит, но уведомление уходит', async () => {
+  const handoffs = [];
+  const agent = new Agent({ adapter: fakeAdapter(), llm: scriptedLlm([]), clock, log: silent, onHandoff: (e) => handoffs.push(e) });
+  agent.pause('vk', '21', 60_000);
+  assert.equal(await agent.reply('vk', '21', 'хочу умереть'), null);
+  assert.equal(handoffs[0].urgent, true);
+});
+
+test('модель сама распознала острую ситуацию: call_human с urgent и дальше без модели', async () => {
+  const handoffs = [];
+  const llm = scriptedLlm([
+    call('call_human', { reason: 'клиентке страшно возвращаться домой', urgent: true }),
+    (m) => { assert.match(lastTool(m).note, /Не обещай/); return say('Мне очень жаль. Позвоните 112.'); },
+  ]);
+  const agent = new Agent({ adapter: fakeAdapter(), llm, clock, log: silent, onHandoff: (e) => handoffs.push(e) });
+  await agent.reply('vk', '22', 'мне страшно идти домой');
+  assert.equal(handoffs[0].urgent, true);
+  assert.match(llm.seen[0].messages[0].content, /urgent=true/, 'инструкция для острых случаев есть у всех');
+  assert.match(await agent.reply('vk', '22', 'что мне делать'), /112/);
+  assert.equal(llm.seen.length, 2, 'после urgent модель больше не вызывается');
+});

@@ -5,6 +5,7 @@
       "botName": "Алиса, администратор",
       "privacyUrl": "https://clicktak.ru/b/lokon/consent",
       "extraPrompt": "Парковка во дворе. Детские стрижки — с 3 лет.",
+      "specialistLabel": "администратору",
       "booking": {
         "type": "clicktak",
         "baseUrl": "http://localhost:3000",
