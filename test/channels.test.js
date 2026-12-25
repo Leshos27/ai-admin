@@ -132,3 +132,16 @@ test('npm run check: проверяет модель, систему запис�
   assert.match(text, /Исходящее сообщение/);
   assert.match(text, /некому сообщать/);
 });
+
+test('срочное уведомление уходит всегда, без паузы в 10 минут, с пометкой СРОЧНО', async () => {
+  const { createNotifier } = await import('../src/notify.js');
+  const sent = [];
+  const f = async (url, opts) => { sent.push(Object.fromEntries(opts.body)); return json({ response: 1 }); };
+  const notify = createNotifier({ vk: { token: 'V', groupId: 77 }, handoff: { vkUserIds: [111] } }, { log: silent, fetch: f, now: () => 0 });
+  const e = { urgent: true, reason: 'клиент пишет о тяжёлой ситуации', source: 'vk', userId: 'vk:42', client: {}, lastMessage: 'не хочу жить' };
+  await notify(e);
+  await notify(e);
+  assert.equal(sent.length, 2);
+  assert.match(sent[0].message, /^СРОЧНО\. клиент пишет о тяжёлой ситуации/);
+  assert.match(sent[0].message, /не хочу жить/);
+});

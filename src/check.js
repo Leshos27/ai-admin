@@ -88,7 +88,8 @@ export async function runChecks({ tenants, llmFactory = createLlm, fetch: f = fe
 
     const h = t.handoff || {};
     if (!h.vkUserIds?.length && !h.maxChatId && !h.maxUserIds?.length) {
-      warn('некому сообщать «нужен администратор»: заполните handoff.vkUserIds или handoff.maxChatId, иначе только в лог');
+      if (t.sensitive) bad('строгий режим (психолог): некому отправить срочное уведомление об острой ситуации. Заполните handoff.vkUserIds или handoff.maxChatId');
+      else warn('некому сообщать «нужен администратор»: заполните handoff.vkUserIds или handoff.maxChatId, иначе только в лог');
     } else {
       ok(`«нужен администратор» придёт: ${[
         h.vkUserIds?.length && `VK ${h.vkUserIds.join(', ')}`,

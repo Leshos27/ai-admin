@@ -29,8 +29,9 @@ export const TOOL_DEFS = [
     date: { type: 'string', description: 'YYYY-MM-DD' },
     time: { type: 'string', description: 'HH:MM' },
   }, ['booking_ref', 'date', 'time']),
-  fn('call_human', 'Передать разговор живому администратору: жалоба, сложный вопрос, клиент просит человека, ошибка записи.', {
+  fn('call_human', 'Передать разговор живому администратору: жалоба, сложный вопрос, клиент просит человека, ошибка записи. urgent=true — угроза жизни, мысли о суициде, самоповреждение, насилие.', {
     reason: { type: 'string' },
+    urgent: { type: 'boolean', description: 'Острая ситуация: специалист получит срочное уведомление' },
   }, ['reason']),
 ];
 
@@ -137,10 +138,11 @@ const TOOLS = {
     return { ok: true, booking: own };
   },
 
-  async call_human({ reason }, { session, onHandoff, source }) {
+  async call_human({ reason, urgent }, { session, onHandoff, source }) {
     session.handoff = true;
-    onHandoff?.({ reason, source, client: { ...session.client, phone: session.client?.phone || session.phone }, userId: session.userId, lastMessage: lastUserText(session) });
-    return { ok: true, note: 'Администратор получил сообщение и свяжется с клиентом' };
+    if (urgent === true) session.crisisUntil = Date.now() + 24 * 60 * 60_000;
+    onHandoff?.({ reason, urgent: urgent === true, source, client: { ...session.client, phone: session.client?.phone || session.phone }, userId: session.userId, lastMessage: lastUserText(session) });
+    return { ok: true, note: 'Сообщение передано. Не обещай, что специалист уже на связи: он ответит, как только сможет' };
   },
 };
 
