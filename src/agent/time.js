@@ -32,3 +32,25 @@ export function normalizePhone(raw) {
   if (d.length === 10 && d.startsWith('9')) d = '7' + d;
   return d.length === 11 && d.startsWith('7') ? `+${d}` : null;
 }
+
+const PHONE_LIKE = /\+?\d[\d\s\-()]{8,16}\d/g;
+export const PHONE_MASK = '[телефон клиента получен]';
+export const BAD_PHONE_MASK = '[номер телефона неполный или не российский]';
+
+/**
+ * Номера телефонов в тексте клиента заменяются пометкой: сам номер в модель не уходит.
+ * @returns {{ text: string, phone: string|null, bad: boolean }} phone — последний правильный номер в формате +7XXXXXXXXXX
+ */
+export function maskPhones(text) {
+  let phone = null;
+  let bad = false;
+  const masked = String(text).replace(PHONE_LIKE, (m) => {
+    const digits = m.replace(/\D/g, '').length;
+    if (digits < 10 || digits > 12) return m; // это не телефон: цена, дата, номер заказа
+    const p = normalizePhone(m);
+    if (p) { phone = p; return PHONE_MASK; }
+    bad = true;
+    return BAD_PHONE_MASK;
+  });
+  return { text: masked, phone, bad };
+}

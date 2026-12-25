@@ -26,6 +26,9 @@ export function createLlm({
   folderId = process.env.YANDEX_FOLDER_ID,
   baseUrl = process.env.LLM_BASE_URL || YANDEX_BASE_URL,
   model = process.env.LLM_MODEL,
+  // По умолчанию AI Studio сохраняет содержимое запросов. В переписке есть персональные данные клиентов,
+  // поэтому сохранение выключаем (x-data-logging-enabled: false). Включить для разбора с поддержкой Яндекса: LLM_DATA_LOGGING=true
+  dataLogging = process.env.LLM_DATA_LOGGING === 'true',
   temperature = Number(process.env.LLM_TEMPERATURE ?? 0.2),
   maxTokens = Number(process.env.LLM_MAX_TOKENS ?? 800),
   timeoutMs = 60_000,
@@ -37,6 +40,7 @@ export function createLlm({
   const uri = modelUri(model, folderId, baseUrl);
   const headers = { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` };
   if (folderId) headers['openai-project'] = folderId;
+  if (isYandex(baseUrl) && !dataLogging) headers['x-data-logging-enabled'] = 'false';
   const url = `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
 
   return {

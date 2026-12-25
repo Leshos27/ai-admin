@@ -1,7 +1,7 @@
 // ИИ-администратор: принимает сообщение клиента, ведёт диалог с LLM и вызывает инструменты записи.
 
 import { TOOL_DEFS, runTool, lastUserText } from './tools.js';
-import { nowIn, addDays, weekday } from './time.js';
+import { nowIn, addDays, weekday, maskPhones } from './time.js';
 
 const MAX_STEPS = 6;          // сколько раз подряд модель может вызвать инструменты
 const MAX_HISTORY = 30;       // сколько сообщений диалога помнить
@@ -75,7 +75,10 @@ export class Agent {
    */
   async reply(source, userId, text) {
     const session = this.session(`${source}:${userId}`);
-    session.history.push({ role: 'user', content: String(text).slice(0, 2000) });
+    // Телефон клиента остаётся у нас, модели — только пометка, что он получен
+    const masked = maskPhones(String(text).slice(0, 2000));
+    if (masked.phone) session.phone = masked.phone;
+    session.history.push({ role: 'user', content: masked.text });
     if (session.pausedUntil > Date.now()) {
       trim(session);
       this.store?.save(this.sessions);
@@ -98,7 +101,9 @@ export class Agent {
         session.history.push({ role: 'assistant', content: msg.content || '', ...(calls.length ? { tool_calls: calls } : {}) });
         if (!calls.length) {
           trim(session);
-          return msg.content?.trim() || FALLBACK;
+          const answer = msg.content?.trim();
+          if (!answer) return FALLBACK;
+          return this.#withNotice(session, answer);
         }
         for (const call of calls) {
           const args = parseArgs(call.function?.arguments);
@@ -112,9 +117,21 @@ export class Agent {
       this.log.error?.(`[${source}:${userId}] ошибка: ${e.message}`);
       // Сбрасываем незавершённые вызовы, чтобы следующая реплика начиналась с чистого места
       session.history = session.history.filter((m) => m.role === 'user' || (m.role === 'assistant' && !m.tool_calls));
-      this.onHandoff?.({ reason: `Ошибка бота: ${e.message}`, source, client: session.client, userId: session.userId, lastMessage: lastUserText(session) });
+      this.onHandoff?.({ reason: `Ошибка бота: ${e.message}`, source, client: { ...session.client, phone: session.client?.phone || session.phone }, userId: session.userId, lastMessage: lastUserText(session) });
       return FALLBACK;
     }
+  }
+
+  // В первом ответе клиенту — что он говорит с нейросетью и где политика обработки данных
+  #withNotice(session, answer) {
+    if (session.noticeShown || this.tenant.aiNotice === false) return answer;
+    session.noticeShown = true;
+    const name = this.catalogCache?.data?.business?.name;
+    const notice = this.tenant.aiNotice || [
+      `Я виртуальный помощник${name ? ` «${name}»` : ''}, отвечаю с помощью нейросети YandexGPT.`,
+      this.tenant.privacyUrl ? `Как обрабатываются ваши данные: ${this.tenant.privacyUrl}` : '',
+    ].filter(Boolean).join(' ');
+    return `${answer}\n\n${notice}`;
   }
 
   async systemPrompt(session) {
@@ -137,7 +154,7 @@ export class Agent {
       'Как записывать:',
       '1. Узнай услугу. Названия, цены и ID бери только из list_services, ничего не придумывай.',
       '2. Найди свободное время через find_free_time и предложи 2–4 варианта. Время, которого нет в ответе инструмента, не предлагай.',
-      `3. Спроси имя и телефон${session.client?.phone ? ` (или уточни, записать ли снова на ${session.client.name}, ${session.client.phone})` : ''}.`,
+      `3. Спроси имя и номер телефона${session.client?.name ? ` (или уточни, записать ли снова на ${session.client.name} с тем же номером)` : ''}. Номер в переписке ты видишь как пометку «[телефон клиента получен]» — это нормально, номер передаётся в запись автоматически. Не проси повторить его и не пиши номер сам. Если видишь «[номер телефона неполный или не российский]» — попроси написать номер ещё раз.`,
       `4. Перед записью коротко повтори: услуга, мастер, дата, время, цена — и спроси подтверждение и согласие на обработку персональных данных${t.privacyUrl ? ` (политика: ${t.privacyUrl})` : ''}.`,
       '5. Только после «да» вызови create_booking с consent=true. После записи сообщи дату, время и адрес.',
       'Если инструмент вернул error — объясни клиенту простыми словами и предложи другой вариант.',

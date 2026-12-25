@@ -23,6 +23,7 @@ test('запрос в AI Studio: ключ, каталог, модель, инс�
   assert.equal(req.url, 'https://llm.api.cloud.yandex.net/v1/chat/completions');
   assert.equal(req.opts.headers.authorization, 'Bearer KEY');
   assert.equal(req.opts.headers['openai-project'], 'b1g');
+  assert.equal(req.opts.headers['x-data-logging-enabled'], 'false', 'AI Studio не сохраняет переписку');
   assert.equal(req.body.model, 'gpt://b1g/yandexgpt-5.1');
   assert.equal(req.body.tool_choice, undefined, 'без инструментов tool_choice не шлём');
 

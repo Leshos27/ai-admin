@@ -19,10 +19,11 @@
 ## Стек
 
 - Node.js 22+, ESM, **без зависимостей** (только встроенные модули и `fetch`).
-- LLM: **YandexGPT через Yandex AI Studio**, OpenAI-совместимый API (`https://llm.api.cloud.yandex.net/v1`, `Authorization: Bearer <API-ключ>`, `OpenAI-Project: <каталог>`), модель по умолчанию **`gpt://<каталог>/yandexgpt-5.1`** (YandexGPT 5.1 Pro; старый `yandexgpt/latest` Яндекс советует не использовать). В `LLM_MODEL` можно короткое имя модели AI Studio (`aliceai-llm`, `aliceai-llm-flash`, `qwen3.6-35b-a3b`) или полный URI. Клиент повторяет запрос при 429/5xx и подсказывает причину при 401/403/400.
+- LLM: **YandexGPT через Yandex AI Studio**, OpenAI-совместимый API (`https://llm.api.cloud.yandex.net/v1`, `Authorization: Bearer <API-ключ>`, `OpenAI-Project: <каталог>`), модель по умолчанию **`gpt://<каталог>/yandexgpt-5.1`** (YandexGPT 5.1 Pro; старый `yandexgpt/latest` Яндекс советует не использовать). В `LLM_MODEL` можно короткое имя модели AI Studio (`aliceai-llm`, `aliceai-llm-flash`, `qwen3.6-35b-a3b`) или полный URI. Клиент повторяет запрос при 429/5xx и подсказывает причину при 401/403/400. Шлёт `x-data-logging-enabled: false` — AI Studio не сохраняет переписку (включить для поддержки: `LLM_DATA_LOGGING=true`).
+- **Телефон клиента в LLM не отправляем:** `maskPhones` (`time.js`) заменяет номер пометкой, номер хранится в `session.phone`, `create_booking` берёт его оттуда (у инструмента нет параметра телефона). В первом ответе — пометка «виртуальный помощник, нейросеть YandexGPT» и `privacyUrl` (`tenant.aiNotice` — свой текст, `false` — выключить).
 - Каналы: VK (Bots Long Poll), MAX (Bot API, long polling). Публичный адрес и HTTPS серверу не нужны.
 - Голос (следующий этап): телефония (SIP) + Yandex SpeechKit поверх того же `Agent`.
-- Данные клиентов и разговоры — только в РФ (152-ФЗ): зарубежные LLM и облака не используем.
+- Данные клиентов и разговоры — только в РФ (152-ФЗ): зарубежные LLM и облака не используем. Яндекс.Облако — привлечённое лицо: его нужно назвать в согласии клиента и в поручении салона (ClickTak, `Privacy.jsx` → `ConsentText`, `Offer.jsx`), текст — с юристом.
 
 ## Как запустить и проверить
 

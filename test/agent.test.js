@@ -41,7 +41,7 @@ test('полный сценарий: услуга → время → запис�
       assert.equal(r.free.length, 1, 'дни без свободного времени пропускаются');
       return say('Есть 9 декабря в 10:00 и 11:00. Как вас зовут и какой телефон?');
     },
-    call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Ольга', client_phone: '8 (900) 123-45-67', consent: true }),
+    call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Ольга', consent: true }),
     say('Записала вас на 9 декабря в 10:00.'),
   ]);
   const agent = new Agent({ adapter, llm, clock, log: silent });
@@ -59,12 +59,12 @@ test('без согласия и с плохим телефоном запись
   const adapter = fakeAdapter();
   const results = [];
   const llm = scriptedLlm([
-    call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Ольга', client_phone: '+79001234567', consent: false }),
-    (m) => { results.push(lastTool(m)); return call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Ольга', client_phone: '12345', consent: true }); },
+    call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Ольга', consent: false }),
+    (m) => { results.push(lastTool(m)); return call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Ольга', consent: true }); },
     (m) => { results.push(lastTool(m)); return say('Уточните, пожалуйста, телефон.'); },
   ]);
   const agent = new Agent({ adapter, llm, clock, log: silent });
-  await agent.reply('max', '2', 'запишите');
+  await agent.reply('max', '2', 'запишите, мой номер 12345');
   assert.match(results[0].error, /согласие/);
   assert.match(results[1].error, /Телефон/);
   assert.equal(adapter.created.length, 0);
@@ -72,25 +72,25 @@ test('без согласия и с плохим телефоном запись
 
 test('ошибка системы записи уходит модели понятным текстом', async () => {
   const llm = scriptedLlm([
-    call('create_booking', { service_id: 1, date: '2026-12-09', time: '23:00', client_name: 'Ольга', client_phone: '+79001234567', consent: true }),
+    call('create_booking', { service_id: 1, date: '2026-12-09', time: '23:00', client_name: 'Ольга', consent: true }),
     (m) => { assert.match(lastTool(m).error, /только что заняли/); return say('Это время заняли, есть 11:00.'); },
   ]);
   const agent = new Agent({ adapter: fakeAdapter(), llm, clock, log: silent });
-  assert.match(await agent.reply('vk', '3', 'на 23:00'), /11:00/);
+  assert.match(await agent.reply('vk', '3', 'на 23:00, +79001234567'), /11:00/);
 });
 
 test('отменить можно только свою запись', async () => {
   const llm = scriptedLlm([
     call('cancel_booking', { booking_ref: 'chuzhaya' }),
     (m) => { assert.match(lastTool(m).error, /этом чате/); return say('Не нашла такую запись.'); },
-    call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Ольга', client_phone: '+79001234567', consent: true }),
+    call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Ольга', consent: true }),
     say('Готово.'),
     call('cancel_booking', { booking_ref: 'tok1' }),
     (m) => { assert.equal(lastTool(m).booking.status, 'cancelled'); return say('Отменила.'); },
   ]);
   const agent = new Agent({ adapter: fakeAdapter(), llm, clock, log: silent });
   await agent.reply('vk', '4', 'отмените запись');
-  await agent.reply('vk', '4', 'запишите');
+  await agent.reply('vk', '4', 'запишите, 89001234567');
   assert.equal(await agent.reply('vk', '4', 'отмените'), 'Отменила.');
 });
 
@@ -98,7 +98,7 @@ test('сбой модели → вежливый ответ и вызов адм
   const handoffs = [];
   const llm = { async chat() { throw new Error('503'); } };
   const agent = new Agent({ adapter: fakeAdapter(), llm, clock, log: silent, onHandoff: (e) => handoffs.push(e) });
-  assert.equal(await agent.reply('vk', '5', 'привет'), FALLBACK);
+  assert.equal(await agent.reply('vk', '5', 'привет'), FALLBACK, 'без пометки о нейросети');
   assert.equal(handoffs.length, 1);
 });
 
@@ -115,7 +115,7 @@ test('call_human передаёт разговор администратору'
 
 test('чёрный список (403): модель получает do_not_retry и просьбу позвонить', async () => {
   const llm = scriptedLlm([
-    call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Иван', client_phone: '+79990000000', consent: true }),
+    call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Иван', consent: true }),
     (m) => {
       const r = lastTool(m);
       assert.equal(r.do_not_retry, true);
@@ -124,7 +124,7 @@ test('чёрный список (403): модель получает do_not_retr
     },
   ]);
   const agent = new Agent({ adapter: fakeAdapter(), llm, clock, log: silent });
-  assert.match(await agent.reply('vk', '7', 'да'), /позвоните/);
+  assert.match(await agent.reply('vk', '7', 'да, 8 999 000-00-00'), /позвоните/);
   assert.match(llm.seen[0].messages[0].content, /do_not_retry/);
 });
 
@@ -152,16 +152,17 @@ test('диалоги и записи переживают перезапуск (
     const path = join(dir, 'sessions.json');
     const store1 = createFileStore(path, { delayMs: 10_000, log: silent });
     const llm1 = scriptedLlm([
-      call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Ольга', client_phone: '+79001234567', consent: true }),
+      call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Ольга', consent: true }),
       say('Записала.'),
     ]);
-    await new Agent({ adapter: fakeAdapter(), llm: llm1, clock, log: silent, store: store1 }).reply('vk', '9', 'да');
+    await new Agent({ adapter: fakeAdapter(), llm: llm1, clock, log: silent, store: store1 }).reply('vk', '9', 'да, +7 900 123-45-67');
     store1.flush();
 
     const llm2 = scriptedLlm([call('cancel_booking', { booking_ref: 'tok1' }), (m) => { assert.equal(lastTool(m).ok, true); return say('Отменила.'); }]);
     const agent2 = new Agent({ adapter: fakeAdapter(), llm: llm2, clock, log: silent, store: createFileStore(path, { log: silent }) });
     assert.equal(await agent2.reply('vk', '9', 'отмените'), 'Отменила.');
-    assert.match(llm2.seen[0].messages[0].content, /Ольга, \+79001234567/, 'бот помнит имя и телефон');
+    assert.match(llm2.seen[0].messages[0].content, /записать ли снова на Ольга с тем же номером/, 'бот помнит клиента');
+    assert.doesNotMatch(JSON.stringify(llm2.seen), /900/, 'номер в модель не уходит');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -175,4 +176,30 @@ test('групповые занятия: бот называет их и даё�
   const agent = new Agent({ adapter, llm, clock, log: silent });
   await agent.reply('vk', '10', 'есть йога?');
   assert.match(llm.seen[0].messages[0].content, /Групповые занятия \(Йога — 600 ₽\)/);
+});
+
+test('телефон клиента не уходит в модель, но попадает в запись', async () => {
+  const adapter = fakeAdapter();
+  const llm = scriptedLlm([
+    (m) => {
+      assert.match(m.at(-1).content, /Ольга, \[телефон клиента получен\], и в 10:00 за 1500 ₽/);
+      return call('create_booking', { service_id: 1, date: '2026-12-09', time: '10:00', client_name: 'Ольга', consent: true });
+    },
+    say('Записала.'),
+    (m) => { assert.match(m.at(-1).content, /\[номер телефона неполный или не российский\]/); return say('Напишите номер ещё раз.'); },
+  ]);
+  const agent = new Agent({ adapter, llm, clock, log: silent });
+  await agent.reply('vk', '11', 'Ольга, +7 (900) 123-45-67, и в 10:00 за 1500 ₽');
+  await agent.reply('vk', '11', 'а это номер мамы: +1 212 555 0100');
+  assert.equal(adapter.created[0].phone, '+79001234567');
+  assert.doesNotMatch(JSON.stringify(llm.seen), /123-45-67|79001234567/);
+  assert.equal(agent.sessions.get('vk:11').client.phone, '+79001234567', 'номер для администратора остаётся у нас');
+});
+
+test('в первом ответе бот говорит, что он нейросеть, и даёт ссылку на политику', async () => {
+  const llm = scriptedLlm([say('Здравствуйте!'), say('Конечно.')]);
+  const agent = new Agent({ adapter: fakeAdapter(), llm, clock, log: silent, tenant: { privacyUrl: 'https://clicktak.ru/b/test/consent' } });
+  const first = await agent.reply('vk', '12', 'привет');
+  assert.match(first, /^Здравствуйте!\n\nЯ виртуальный помощник «Тест», отвечаю с помощью нейросети YandexGPT\. Как обрабатываются ваши данные: https:\/\/clicktak\.ru\/b\/test\/consent$/);
+  assert.equal(await agent.reply('vk', '12', 'а ещё?'), 'Конечно.');
 });

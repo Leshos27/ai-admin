@@ -2,7 +2,7 @@
 // а не в промпте: модель может ошибиться, код — нет.
 
 import { AdapterError } from '../adapters/index.js';
-import { isDate, isTime, nowIn, normalizePhone, weekday } from './time.js';
+import { isDate, isTime, nowIn, weekday } from './time.js';
 
 export const TOOL_DEFS = [
   fn('list_services', 'Список услуг с ценами и длительностью, и мастера, которые их делают.', {}),
@@ -17,10 +17,9 @@ export const TOOL_DEFS = [
     date: { type: 'string', description: 'YYYY-MM-DD' },
     time: { type: 'string', description: 'HH:MM' },
     client_name: { type: 'string' },
-    client_phone: { type: 'string' },
     consent: { type: 'boolean', description: 'Клиент явно согласился на обработку персональных данных' },
     comment: { type: 'string' },
-  }, ['service_id', 'date', 'time', 'client_name', 'client_phone', 'consent']),
+  }, ['service_id', 'date', 'time', 'client_name', 'consent']),
   fn('my_bookings', 'Записи, которые клиент сделал в этом чате.', {}),
   fn('cancel_booking', 'Отменить запись клиента из этого чата.', {
     booking_ref: { type: 'string', description: 'ref из my_bookings' },
@@ -103,8 +102,9 @@ const TOOLS = {
   async create_booking(a, { adapter, session, source }) {
     if (a.consent !== true) return { error: 'Сначала спроси согласие на обработку персональных данных' };
     if (!isDate(a.date) || !isTime(a.time)) return { error: 'Нужны дата YYYY-MM-DD и время HH:MM' };
-    const phone = normalizePhone(a.client_phone);
-    if (!phone) return { error: 'Телефон должен быть российским, например +7 900 123-45-67. Переспроси клиента.' };
+    // Номер берём из сообщений клиента (модель его не видит) или из прошлой записи в этом чате
+    const phone = session.phone || session.client?.phone;
+    if (!phone) return { error: 'Телефона клиента ещё нет. Попроси написать номер, например +7 900 123-45-67.' };
     const name = String(a.client_name || '').trim();
     if (name.length < 2) return { error: 'Спроси имя клиента' };
     const booking = await adapter.createBooking({
@@ -139,7 +139,7 @@ const TOOLS = {
 
   async call_human({ reason }, { session, onHandoff, source }) {
     session.handoff = true;
-    onHandoff?.({ reason, source, client: session.client, userId: session.userId, lastMessage: lastUserText(session) });
+    onHandoff?.({ reason, source, client: { ...session.client, phone: session.client?.phone || session.phone }, userId: session.userId, lastMessage: lastUserText(session) });
     return { ok: true, note: 'Администратор получил сообщение и свяжется с клиентом' };
   },
 };
