@@ -22,6 +22,7 @@ export async function runChecks({ tenants, llmFactory = createLlm, fetch: f = fe
   try {
     const llm = llmFactory({ fetch: f });
     ok(`модель ${llm.model}`);
+    if (process.env.LLM_DATA_LOGGING === 'true') bad('LLM_DATA_LOGGING=true: Яндекс сохраняет переписку. С настоящими клиентами так нельзя — это противоречит согласию на обработку данных. Уберите строку из .env');
     const plain = await llm.chat([{ role: 'user', content: 'Ответь одним словом: работает?' }]);
     if (plain.content) ok(`отвечает: «${String(plain.content).trim().slice(0, 60)}»`);
     else bad('модель вернула пустой ответ');
@@ -45,6 +46,7 @@ export async function runChecks({ tenants, llmFactory = createLlm, fetch: f = fe
     } catch (e) {
       bad(`система записи ${t.booking?.type}: ${e.message}${e.status === 401 ? ' (ключ интеграции неверный или отозван)' : ''}`);
     }
+    if (!t.privacyUrl) warn('нет privacyUrl: клиенту не на что сослаться о согласии. Для ClickTak — https://clicktak.ru/b/<slug>/consent');
     if (t.booking?.type === 'clicktak' && !t.booking.integrationKey) {
       warn('нет ключа интеграции ClickTak: без него запись ограничена 10 запросами в минуту с одного IP');
     }

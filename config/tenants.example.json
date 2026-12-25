@@ -3,7 +3,7 @@
     {
       "id": "lokon",
       "botName": "Алиса, администратор",
-      "privacyUrl": "https://clicktak.ru/privacy",
+      "privacyUrl": "https://clicktak.ru/b/lokon/consent",
       "extraPrompt": "Парковка во дворе. Детские стрижки — с 3 лет.",
       "booking": {
         "type": "clicktak",
